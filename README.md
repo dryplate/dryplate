@@ -1,5 +1,7 @@
 # Dryplate
 
+[![dryplate/dryplate MCP server](https://glama.ai/mcp/servers/dryplate/dryplate/badges/score.svg)](https://glama.ai/mcp/servers/dryplate/dryplate)
+
 Image tools that run on your machine: convert, compress, resize, crop, rotate, blur, watermark, merge and strip metadata. Reads iPhone HEIC. Nothing is uploaded.
 
 The same tools power [dryplate.dev](https://dryplate.dev) in the browser.
