@@ -254,3 +254,18 @@ export function stackImages(
 	}
 	return out;
 }
+
+// Centre an image on a square canvas, so a wide or tall logo is padded, never cropped or stretched.
+export function padSquare(img: ImageData, bg: Rgba): ImageData {
+	const side = Math.max(img.width, img.height);
+	const out = new ImageData(side, side);
+	for (let p = 0; p < out.data.length; p += 4) out.data.set(bg, p);
+	const data = bg[3] === 255 ? overColour(img.data, bg) : img.data;
+	const offX = Math.floor((side - img.width) / 2);
+	const offY = Math.floor((side - img.height) / 2);
+	for (let y = 0; y < img.height; y++) {
+		const row = data.subarray(y * img.width * 4, (y + 1) * img.width * 4);
+		out.data.set(row, ((offY + y) * side + offX) * 4);
+	}
+	return out;
+}

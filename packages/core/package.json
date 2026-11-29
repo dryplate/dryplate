@@ -11,6 +11,7 @@
 		"./pixels": "./src/pixels.ts",
 		"./test-node": "./src/test-node.ts",
 		"./exif": "./src/exif.ts",
+		"./pdf": "./src/pdf.ts",
 		"./watermark-draw": "./src/watermark-draw.ts"
 	},
 	"scripts": {

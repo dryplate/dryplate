@@ -140,7 +140,7 @@ function isAnimated(b: Uint8Array, format: Format): boolean {
 }
 
 // EXIF orientation value → [clockwise degrees, flip H, flip V].
-const ORIENT: Record<number, [number, boolean, boolean]> = {
+export const ORIENT: Record<number, [number, boolean, boolean]> = {
 	2: [0, true, false],
 	3: [180, false, false],
 	4: [0, false, true],
