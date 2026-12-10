@@ -269,3 +269,78 @@ export function padSquare(img: ImageData, bg: Rgba): ImageData {
 	}
 	return out;
 }
+
+// How much of pixel (x, y) lies inside a w×h rectangle with corners of radius r, sampled at the pixel centre and
+// eased over one pixel on the arcs, so curves are antialiased while straight edges stay crisp.
+function roundCover(
+	x: number,
+	y: number,
+	w: number,
+	h: number,
+	r: number,
+): number {
+	if (x < 0 || y < 0 || x >= w || y >= h) return 0;
+	const px = x + 0.5;
+	const py = y + 0.5;
+	const dx = px - Math.min(Math.max(px, r), w - r);
+	const dy = py - Math.min(Math.max(py, r), h - r);
+	if (!dx || !dy) return 1;
+	return Math.min(1, Math.max(0, r - Math.hypot(dx, dy) + 0.5));
+}
+
+// Rounded corners and an outside border. `radius` is the outer corner radius and `border` the border width, both in
+// pixels; the image sits inside the border with its corners rounded to match. Corners outside the curve are clear.
+export function roundFrame(
+	img: ImageData,
+	radius: number,
+	border: number,
+	colour: Rgba,
+): ImageData {
+	const { width: w, height: h, data } = img;
+	const b = Math.max(0, Math.round(border));
+	const W = w + 2 * b;
+	const H = h + 2 * b;
+	const R = Math.min(Math.max(0, radius), W / 2, H / 2);
+	const r = Math.max(0, R - b);
+	const out = new ImageData(W, H);
+	const o = out.data;
+	for (let y = 0; y < H; y++)
+		for (let x = 0; x < W; x++) {
+			const outer = roundCover(x, y, W, H, R);
+			if (!outer) continue;
+			const inner = roundCover(x - b, y - b, w, h, r);
+			const at = (y * W + x) * 4;
+			const src = ((y - b) * w + (x - b)) * 4;
+			// The border fills only what the image's shape doesn't cover, so a transparent logo stays transparent inside.
+			const ia = inner ? ((data[src + 3] as number) / 255) * inner : 0;
+			const ba = (colour[3] / 255) * (b ? 1 - inner : 0);
+			const a = ia + ba;
+			if (!a) continue;
+			for (let c = 0; c < 3; c++)
+				o[at + c] =
+					((inner ? (data[src + c] as number) : 0) * ia +
+						colour[c as 0 | 1 | 2] * ba) /
+					a;
+			o[at + 3] = a * outer * 255;
+		}
+	return out;
+}
+
+// "#rgb" or "#rrggbb" to an opaque colour; anything else is white.
+export function parseHex(s: string | undefined): Rgba {
+	const m = /^#?([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(s ?? "");
+	if (!m) return [255, 255, 255, 255];
+	const hex =
+		(m[1] as string).length === 3
+			? (m[1] as string).replace(/./g, "$&$&")
+			: (m[1] as string);
+	const n = Number.parseInt(hex, 16);
+	return [(n >> 16) & 255, (n >> 8) & 255, n & 255, 255];
+}
+
+// Block size from `size` 1–100, relative to the shorter side so every photo in a batch looks the same:
+// 20 makes blocks 4% of it.
+export function blockSize(w: number, h: number, size: number): number {
+	const s = Math.min(100, Math.max(1, size));
+	return Math.max(2, Math.round((Math.min(w, h) * s) / 500));
+}
