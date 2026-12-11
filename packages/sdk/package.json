@@ -44,11 +44,11 @@
 		"@jsquash/png": "^3.1.1",
 		"@jsquash/resize": "^2.1.1",
 		"@jsquash/webp": "^1.5.0",
-		"libheif-js": "^1.23.5",
-		"sharp": "^0.35.5"
+		"libheif-js": "^1.23.7",
+		"sharp": "^0.35.6"
 	},
 	"devDependencies": {
 		"@dryplate/core": "workspace:*",
-		"vite": "^8.3.5"
+		"vite": "^8.4.2"
 	}
 }
