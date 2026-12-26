@@ -37,7 +37,7 @@ test("keyOut: soft pixels are partly clear and leave no key colour behind", () =
 	const img = new ImageData(1, 1);
 	img.data.set([...mixed, 255]);
 	const out = keyOut(img, key, 0, 100, false);
-	const [r, g, b, a] = Array.from(out.data) as number[];
+	const [r, g, b, a] = Array.from(out.data) as [number, number, number, number];
 	expect(a).toBeGreaterThan(0);
 	expect(a).toBeLessThan(255);
 	// Laid back over the key, it is the original pixel: nothing of the key colour is left in it.

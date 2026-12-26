@@ -153,7 +153,135 @@ function webpWithProfile(b: Uint8Array, icc: Uint8Array) {
 	]);
 }
 
-// ponytail: no AVIF output path; the profile sits in nested boxes indexed by iloc offsets, so AVIF output stays untagged until the encoder takes one.
+// ISO-BMFF boxes (AVIF): [start, end) of each child box between `from` and `to`.
+function* boxes(b: Uint8Array, from: number, to: number) {
+	const v = new DataView(b.buffer, b.byteOffset, b.length);
+	for (let at = from; at + 8 <= to; ) {
+		const size = v.getUint32(at);
+		if (size < 8 || at + size > to) throw new Error("Unsupported box size");
+		yield { type: ascii(b, at + 4, 4), start: at, end: at + size };
+		at += size;
+	}
+}
+
+function child(b: Uint8Array, from: number, to: number, type: string) {
+	for (const x of boxes(b, from, to)) if (x.type === type) return x;
+	throw new Error(`No ${type} box`);
+}
+
+// AVIF keeps the profile as a `colr` property box: add one to `ipco`, link it to the primary item in `ipma`,
+// grow the boxes around them, and move every `iloc` file offset that points past the insert (the image data in `mdat`).
+function avifWithProfile(src: Uint8Array, icc: Uint8Array) {
+	const b = src.slice();
+	const v = new DataView(b.buffer);
+	const meta = child(b, 0, b.length, "meta");
+	const kids = meta.start + 12; // full box: version and flags
+	const pitm = child(b, kids, meta.end, "pitm");
+	const primary = b[pitm.start + 8]
+		? v.getUint32(pitm.start + 12)
+		: v.getUint16(pitm.start + 12);
+	const iprp = child(b, kids, meta.end, "iprp");
+	const ipco = child(b, iprp.start + 8, iprp.end, "ipco");
+	const ipma = child(b, iprp.start + 8, iprp.end, "ipma");
+	const index = [...boxes(b, ipco.start + 8, ipco.end)].length + 1;
+
+	// ipma: version, flags (bit 0: 15-bit indices), then per item its ID and the properties it uses.
+	const ver = b[ipma.start + 8] as number;
+	const wide = (b[ipma.start + 11] as number) & 1;
+	if (!wide && index > 127) throw new Error("Too many properties");
+	let at = ipma.start + 16;
+	let tail = -1;
+	for (let n = v.getUint32(ipma.start + 12); n > 0; n--) {
+		const id = ver < 1 ? v.getUint16(at) : v.getUint32(at);
+		at += ver < 1 ? 2 : 4;
+		const count = b[at] as number;
+		const end = at + 1 + count * (wide ? 2 : 1);
+		if (id === primary) {
+			if (count === 255) throw new Error("Too many associations");
+			b[at] = count + 1;
+			tail = end;
+		}
+		at = end;
+	}
+	if (tail < 0) throw new Error("Primary item has no properties");
+	const assoc = wide
+		? new Uint8Array([index >> 8, index & 255])
+		: new Uint8Array([index]);
+
+	const colr = concat([
+		new Uint8Array([0, 0, 0, 0]),
+		new TextEncoder().encode("colrprof"),
+		icc,
+	]);
+	new DataView(colr.buffer).setUint32(0, colr.length);
+	const grow = colr.length + assoc.length;
+	const first = Math.min(ipco.end, tail);
+
+	// iloc: offsets past the insert move by `grow`; idat-relative ones (construction method 1) stay.
+	const iloc = child(b, kids, meta.end, "iloc");
+	const iv = b[iloc.start + 8] as number;
+	const sizes = v.getUint16(iloc.start + 12);
+	const [offSize, lenSize, baseSize, idxSize] = [
+		sizes >> 12,
+		(sizes >> 8) & 15,
+		(sizes >> 4) & 15,
+		iv ? sizes & 15 : 0,
+	];
+	if (
+		iv > 2 ||
+		![offSize, baseSize].every((n) => n === 0 || n === 4 || n === 8)
+	)
+		throw new Error("Unsupported iloc layout");
+	const get = (p: number, n: number) =>
+		n === 8 ? Number(v.getBigUint64(p)) : n === 4 ? v.getUint32(p) : 0;
+	const put = (p: number, n: number, x: number) =>
+		n === 8
+			? v.setBigUint64(p, BigInt(x))
+			: n === 4
+				? v.setUint32(p, x)
+				: undefined;
+	let p = iloc.start + 14;
+	const items = iv < 2 ? v.getUint16(p) : v.getUint32(p);
+	p += iv < 2 ? 2 : 4;
+	for (let n = 0; n < items; n++) {
+		p += iv < 2 ? 2 : 4;
+		const method = iv ? v.getUint16(p) & 15 : 0;
+		if (iv) p += 2;
+		p += 2; // data reference index
+		const basePos = p;
+		const base = get(p, baseSize);
+		p += baseSize;
+		const extents = v.getUint16(p);
+		p += 2;
+		for (let e = 0; e < extents; e++) {
+			p += idxSize;
+			// An extent starts at base + offset, so either part alone can look like it sits before the insert.
+			const off = get(p, offSize);
+			if (method === 0 && offSize && base + off >= first)
+				put(p, offSize, off + grow);
+			p += offSize + lenSize;
+		}
+		if (method === 0 && !offSize && base >= first)
+			put(basePos, baseSize, base + grow);
+	}
+
+	for (const box of [meta, iprp])
+		v.setUint32(box.start, box.end - box.start + grow);
+	v.setUint32(ipco.start, ipco.end - ipco.start + colr.length);
+	v.setUint32(ipma.start, ipma.end - ipma.start + assoc.length);
+	const cuts = [
+		{ at: ipco.end, add: colr },
+		{ at: tail, add: assoc },
+	].sort((x, y) => x.at - y.at);
+	return concat([
+		b.subarray(0, cuts[0]?.at),
+		cuts[0]?.add as Uint8Array,
+		b.subarray(cuts[0]?.at, cuts[1]?.at),
+		cuts[1]?.add as Uint8Array,
+		b.subarray(cuts[1]?.at),
+	]);
+}
+
 const writers: Partial<
 	Record<
 		Format,
@@ -162,26 +290,49 @@ const writers: Partial<
 			icc: Uint8Array<ArrayBuffer>,
 		) => Uint8Array | Promise<Uint8Array>
 	>
-> = { jpeg: jpegWithProfile, png: pngWithProfile, webp: webpWithProfile };
+> = {
+	jpeg: jpegWithProfile,
+	png: pngWithProfile,
+	webp: webpWithProfile,
+	avif: avifWithProfile,
+};
 
 const same = (a: Uint8Array, b?: Uint8Array) =>
 	!!b && a.length === b.length && a.every((v, i) => v === b[i]);
 
-// Wraps an op so its output carries the input's colour profile. Merge inputs must all agree.
+// The profile an op's output should carry, if any. Ask after decoding: only then is it known whether the browser
+// already converted the pixels to sRGB. Merge inputs must all agree.
+export async function profileOf(
+	all: Uint8Array<ArrayBuffer>[],
+): Promise<Uint8Array | undefined> {
+	if (all.some(decodedAsSrgb)) return undefined;
+	const [icc, ...others] = await Promise.all(all.map(readProfile)).catch(
+		() => [],
+	);
+	return icc && others.every((p) => same(icc, p)) ? icc : undefined;
+}
+
+// Puts the profile into an encoded file that has none.
+export async function addProfile(
+	bytes: Uint8Array<ArrayBuffer>,
+	icc: Uint8Array,
+): Promise<Uint8Array<ArrayBuffer>> {
+	const write = writers[sniff(bytes) as Format];
+	// The image is already good, so a browser missing CompressionStream or an odd profile must not fail it.
+	try {
+		if (!write || (await readProfile(bytes))) return bytes;
+		return (await write(bytes, icc.slice())) as Uint8Array<ArrayBuffer>;
+	} catch {
+		return bytes;
+	}
+}
+
+// Wraps an op so its output carries the input's colour profile.
 export const keepProfile =
 	(op: Op): Op =>
 	async (input, opts, all = [input]) => {
 		const out = await op(input, opts, all);
-		const write = writers[sniff(out.bytes) as Format];
-		if (!write || out.bytes === input || all.some(decodedAsSrgb)) return out;
-		// The image is already good, so a browser missing CompressionStream or an odd profile must not fail it.
-		try {
-			const [icc, ...others] = await Promise.all(all.map(readProfile));
-			if (!icc || !others.every((p) => same(icc, p))) return out;
-			if (await readProfile(out.bytes)) return out;
-			const bytes = await write(out.bytes, icc.slice());
-			return { ...out, bytes: bytes as Uint8Array<ArrayBuffer> };
-		} catch {
-			return out;
-		}
+		if (out.bytes === input || !writers[sniff(out.bytes) as Format]) return out;
+		const icc = await profileOf(all);
+		return icc ? { ...out, bytes: await addProfile(out.bytes, icc) } : out;
 	};

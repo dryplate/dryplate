@@ -40,6 +40,10 @@ importers:
       libheif-js:
         specifier: ^1.23.5
         version: 1.23.5
+    devDependencies:
+      "@types/node":
+        specifier: ^24.19.2
+        version: 24.19.2
 
   packages/mcp:
     dependencies:

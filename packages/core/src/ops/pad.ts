@@ -77,7 +77,7 @@ async function blurredCover(
 }
 
 // Options: `ratio` "1:1" (default), "4:5", "9:16", "16:9" or "none"; `padding` px on every side (0);
-// `fill` colour (default), clear or blur; `colour` "#rrggbb" (white). Clear makes a JPEG a PNG.
+// `fill` colour (default), clear or blur; `colour` "#rgb" or "#rrggbb" (white). Clear makes a JPEG a PNG.
 const pad: Op = async (input, opts) => {
 	const img = await decode(input);
 	const px = Math.round(Number(opts.padding ?? 0));

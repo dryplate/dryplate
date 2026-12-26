@@ -1,5 +1,6 @@
 import { decode, encode, keepFormat } from "../codec";
 import { type Box, cropImage } from "../pixels";
+import { addProfile, profileOf } from "../profile";
 import type { Op } from "../types";
 import { zipStore } from "../zip";
 
@@ -42,16 +43,21 @@ const split: Op = async (input, opts) => {
 		);
 	const format = keepFormat(input);
 	const ext = format === "jpeg" ? "jpg" : format;
+	// keepProfile can't see inside the zip, so each tile gets the colour profile here.
+	const icc = await profileOf([input]);
 	const boxes = tileBoxes(img.width, img.height, rows, cols);
 	const tiles = await Promise.all(
-		boxes.map(async (b, i) => ({
-			name: `row${Math.floor(i / cols) + 1}-col${(i % cols) + 1}.${ext}`,
-			bytes: await encode(
+		boxes.map(async (b, i) => {
+			const bytes = await encode(
 				cropImage(img, b),
 				format,
 				Number(opts.quality ?? 90),
-			),
-		})),
+			);
+			return {
+				name: `row${Math.floor(i / cols) + 1}-col${(i % cols) + 1}.${ext}`,
+				bytes: icc ? await addProfile(bytes, icc) : bytes,
+			};
+		}),
 	);
 	const first = boxes[0] as Box;
 	return {

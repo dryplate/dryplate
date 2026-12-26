@@ -1,4 +1,4 @@
-import { decodeHeic, decodeNative } from "./heic";
+import { decodeHeic, decodeNative, warmHeic } from "./heic";
 import { jpegEnd, pngChunks, pngOrientation } from "./metadata";
 import { rotateImage } from "./pixels";
 
@@ -87,6 +87,20 @@ const encoders = {
 	webp: () => import("@jsquash/webp/encode.js"),
 	avif: () => import("@jsquash/avif/encode.js"),
 };
+
+// Starts downloading and compiling the codecs a tool is likely to need, so the first file doesn't wait on them.
+// JPEG in and out covers most photos; HEIC-only pages also warm libheif.
+// Rejects if a download fails. The codecs keep that failure for good, so the caller must start over in a fresh worker.
+export async function warm(heic = false): Promise<void> {
+	if (active) return;
+	const jpeg = async () => {
+		const [dec, enc] = await Promise.all([decoders.jpeg(), encoders.jpeg()]);
+		// Both download at once. init() hides a failed one, so a 1 px round trip surfaces it.
+		dec.init();
+		await dec.default(await enc.default(new ImageData(1, 1)));
+	};
+	await Promise.all([jpeg(), heic && warmHeic()]);
+}
 
 export async function decode(
 	bytes: Uint8Array<ArrayBuffer>,

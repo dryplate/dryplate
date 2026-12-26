@@ -1,6 +1,7 @@
 {
 	"extends": "../../tsconfig.base.json",
+	// Core runs in browsers too, so the library itself never sees Node's types; tsconfig.test.json adds them for tests.
+	"compilerOptions": { "types": [] },
 	"include": ["src"],
-	// ponytail: tests use node:fs; typing them needs @types/node (not added yet). Vitest still runs them.
 	"exclude": ["src/**/*.test.ts", "src/test-*.ts"]
 }

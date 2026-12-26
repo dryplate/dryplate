@@ -63,9 +63,11 @@ const compress: Op = async (input, opts) => {
 	const quality = Number(opts.quality ?? 75);
 	const out = await encode(img, format, quality);
 	// keepProfile adds the colour profile back afterwards, so leave room for it.
-	const icc = decodedAsSrgb(input)
+	const raw = decodedAsSrgb(input)
 		? 0
 		: ((await readProfile(input).catch(() => undefined))?.length ?? 0);
+	// The container adds up to 32 bytes around it, per 64 KB segment in a JPEG.
+	const icc = raw + 32 * Math.ceil(raw / 65519);
 	const fits = max - icc;
 	// A compress tool must never hand back a bigger file. HEIC has to change format, so it can't fall back to the original.
 	if (src !== "heic" && out.length + icc >= input.length && input.length <= max)

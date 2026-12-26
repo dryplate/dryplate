@@ -1,6 +1,7 @@
 import { beforeAll, expect, test } from "vitest";
 import { decode, encode } from "./codec";
 import split, { tileBoxes } from "./ops/split";
+import { addProfile, readProfile } from "./profile";
 import { setupNode } from "./test-node";
 
 beforeAll(setupNode);
@@ -49,3 +50,22 @@ test("split op: 1 × 3 gives three PNG tiles with the right pixels", async () =>
 		split(await encode(img, "png"), { rows: "3", cols: "1" }),
 	).rejects.toThrow();
 });
+
+test.each(["jpeg", "png", "webp", "avif"] as const)(
+	"every %s tile keeps the colour profile",
+	async (format) => {
+		const img = new ImageData(32, 16);
+		img.data.fill(200);
+		// A fake RGB profile: only the colour-space field at offset 16 matters.
+		const icc = new Uint8Array(300).fill(7);
+		icc.set(new TextEncoder().encode("RGB "), 16);
+		const input = await addProfile(await encode(img, format), icc);
+		const tiles = unzip((await split(input, { cols: "2" })).bytes);
+		expect(tiles).toHaveLength(2);
+		for (const t of tiles) {
+			const bytes = new Uint8Array(t.bytes);
+			expect(await readProfile(bytes)).toEqual(icc);
+			expect((await decode(bytes)).width).toBe(16);
+		}
+	},
+);

@@ -67,3 +67,12 @@ test("pad op: square with colour, clear makes JPEG a PNG, blur fills the bars", 
 	expect(a).toBe(255);
 	expect(r).toBeGreaterThan(200); // the bars are the red image, blurred
 });
+
+test("pad op: fill is opaque white by default and for junk; #rgb works", async () => {
+	const png = await encode(wide(), "png");
+	const corner = async (opts: Record<string, string>) =>
+		pixel(await decode((await pad(png, opts)).bytes), 0, 0);
+	expect(await corner({})).toEqual([255, 255, 255, 255]);
+	expect(await corner({ colour: "nope" })).toEqual([255, 255, 255, 255]);
+	expect(await corner({ colour: "#0f0" })).toEqual([0, 255, 0, 255]);
+});

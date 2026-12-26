@@ -53,6 +53,11 @@ export async function decodeNative(
 	}
 }
 
+export async function warmHeic(): Promise<void> {
+	heif ??= loader();
+	await heif;
+}
+
 export async function decodeHeic(
 	bytes: Uint8Array<ArrayBuffer>,
 ): Promise<ImageData> {
